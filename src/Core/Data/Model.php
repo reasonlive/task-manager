@@ -10,7 +10,6 @@ use App\Core\Data\DQL\Query;
 abstract class Model
 {
     protected static string $table = '';
-    private static string $schemaPath;
     public static string $primaryKey = 'id';
     private Database $db;
     /** @var bool Loaded state of object */
@@ -24,11 +23,22 @@ abstract class Model
 
     public function __construct(private bool $new = true)
     {
-        self::$schemaPath = realpath(__DIR__ . '/../../../db/schema/');
+        $schemaPath = __DIR__ . '/../../../db/schema/';
+        $schemaDirPath = realpath($schemaPath);
+
+        if (!$schemaDirPath) {
+            if (mkdir($schemaPath)) {
+                $schemaDirPath = realpath($schemaPath);
+            }
+            else {
+                throw new \Exception("Schema directory does not exist");
+            }
+        }
+
         $this->db = Database::getInstance();
 
         // retrieve table fields from files
-        if ($data = @file_get_contents(self::$schemaPath . '/' . static::$table . '.schema')) {
+        if ($data = @file_get_contents($schemaDirPath . '/' . static::$table . '.schema')) {
             $schema = unserialize($data);
             $this->fields = $schema->fields;
             $this->relatedFields = $schema->relatedFields;
@@ -49,7 +59,7 @@ abstract class Model
             );
 
             file_put_contents(
-                self::$schemaPath . '/' . static::$table . '.schema',
+                $schemaDirPath . '/' . static::$table . '.schema',
                 serialize($this),
             );
         }
