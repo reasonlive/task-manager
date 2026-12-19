@@ -37,6 +37,13 @@ abstract class Repository
         return $this->query($query, false);
     }
 
+    /**
+     * todo: finish the method
+     * @param string|null $field
+     * @param array $values
+     * @return array
+     * @throws \Exception
+     */
     public function getIds(?string $field = null, array $values = []): array
     {
         $query = $this->preprocessQuery(
@@ -77,10 +84,13 @@ abstract class Repository
 
                 return $new->save();
             }
+            // todo: implement interior errors
             catch (\Exception $e) {
                 return null;
             }
         }
+
+        return null;
     }
 
     public function update(int $id, array $data = []): bool
@@ -89,9 +99,11 @@ abstract class Repository
             foreach ($data as $key => $value) {
                 $model->$key($value);
             }
+
+            return $model->save();
         }
 
-        return $model->save();
+        return false;
     }
 
     public function delete($id): bool
@@ -156,7 +168,6 @@ abstract class Repository
      */
     protected function query(Query $query, bool $single): mixed
     {
-        //$query->dump();
         $result = $this->db->query($query->sql(), $query->params());
 
         if (count($result)) {
@@ -173,7 +184,7 @@ abstract class Repository
     protected function transformRawData(array $rawData): array
     {
         $preparedData = [];
-        //print_r($rawData);exit;
+
         if (count($this->relations)) {
             foreach ($rawData as $field => $value) {
                 // divide table's names and its fields

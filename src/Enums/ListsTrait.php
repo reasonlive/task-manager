@@ -2,7 +2,7 @@
 
 namespace App\Enums;
 
-trait ListsTraits
+trait ListsTrait
 {
     public static function names()
     {

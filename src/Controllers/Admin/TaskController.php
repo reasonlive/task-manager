@@ -2,15 +2,10 @@
 
 namespace App\Controllers\Admin;
 
-use App\Core\Data\DQL\Relationship\ManyToMany;
-use App\Core\Data\DQL\Relationship\ManyToOne;
+use App\Core\Data\Database;
 use App\Core\Data\DQL\Relationship\Relation;
 use App\Core\Http\BaseController;
 use App\Enums\Task\Status as TaskStatus;
-use App\Models\Reply;
-use App\Models\Tag;
-use App\Models\Task;
-use App\Models\User;
 use App\Repositories\ReplyRepository;
 use App\Repositories\TagRepository;
 use App\Repositories\TaskRepository;
@@ -59,7 +54,7 @@ class TaskController extends BaseController
             'statuses' => TaskStatus::names(),
             'total_pages' => ceil(count($tasks) / 10),
             'available_users' => $this->userRepository->findByRole('MODERATOR'),
-            'available_tags' => array_map(fn($tag) => $tag->name(), $this->tagRepository->findAll()),
+            'available_tags' => $this->tagRepository->getNames(),
             'sort_field' => $sort,
             'sort_order' => $order,
             'current_filters' => [
@@ -91,7 +86,7 @@ class TaskController extends BaseController
             'task' => $task,
             'replies' => $replies,
             'statuses' => TaskStatus::names(),
-            'tags' => Model::getInstance(Tag::class)->findAll()
+            'tags' => $this->tagRepository->getNames()
         ]);
     }
 
@@ -108,7 +103,7 @@ class TaskController extends BaseController
                 $tags = explode(',', $tags);
             }
 
-            //$this->taskRepository->beginTransaction();
+            Database::getInstance()->beginTransaction();
 
             $id = $this->taskRepository->create([
                 'title' => $body['title'],
@@ -121,20 +116,20 @@ class TaskController extends BaseController
             }
 
             if ($tags && count($tags)) {
-                $ids = Tag::getInstance()->getIds('name', $tags);
+                $ids = $this->tagRepository->getIds('name', $tags);
 
                 foreach ($ids as $tagId) {
-                    if ($this->taskRepository->addTag($id, $tagId)) {
+                    if (!$this->taskRepository->addTag($id, $tagId)) {
                         $this->json(['success' => false, 'Tags wasn\'t added successfully']);
                     }
                 }
 
-                //$this->taskRepository->commit();
+                Database::getInstance()->commit();
             }
 
         } catch (\Exception $e) {
             error_log($e->getMessage());
-            //$this->taskRepository->rollBack();
+            Database::getInstance()->rollBack();
 
             $this->response
                 ->setStatusCode(500)
@@ -157,11 +152,12 @@ class TaskController extends BaseController
             $this->json(['success' => false, 'message' => 'Invalid status'], 400);
         }
 
-        $success = Model::getInstance(Task::class)
+
+        $success = $this->taskRepository
             ->update($id, ['status' => $status]);
 
         if ($success) {
-            $this->json(['success' => true, 'message' => 'Status updated successfully']);
+            $this->json(['success' => true, 'message' => 'Status updatedFields successfully']);
         } else {
             $this->json(['success' => false, 'message' => 'Failed to update status'], 500);
         }
@@ -178,23 +174,22 @@ class TaskController extends BaseController
         $action = $this->request->get('action');
         //error_log(json_encode($this->request->getBody()));
 
-        if (!$tag = Tag::getInstance()->findByName($tag)) {
+        if (!$tag = $this->tagRepository->findByName($tag)) {
             $this->json(['success' => false, 'error' => 'Tag not found'], 404);
         }
 
-        $task = Task::getInstance();
 
         if ($action === 'add') {
-            $success = $task->addTag($id, $tag['id']);
+            $success = $this->taskRepository->addTag($id, $tag['id']);
         } elseif ($action === 'remove') {
-            $success = $task->removeTag($id, $tag['id']);
+            $success = $this->taskRepository->removeTag($id, $tag['id']);
         } else {
             $this->json(['success' => false, 'error' => 'Invalid action'], 400);
             return;
         }
 
         if ($success) {
-            $this->json(['success' => true, 'message' => 'Tag updated successfully']);
+            $this->json(['success' => true, 'message' => 'Tag updatedFields successfully']);
         } else {
             $this->json(['success' => false, 'error' => 'Failed to update tag'], 500);
         }
@@ -217,7 +212,7 @@ class TaskController extends BaseController
             $this->redirect("/admin/tasks/{$taskId}?error=Reply text is required");
         }
 
-        $success = Model::getInstance(Reply::class)->create([
+        $success = $this->replyRepository->create([
             'text' => $text,
             'task_id' => $taskId,
             'user_id' => $userId,

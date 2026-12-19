@@ -13,28 +13,40 @@ abstract class Model
     private static string $schemaPath;
     public static string $primaryKey = 'id';
     private Database $db;
+    /** @var bool Loaded state of object */
+    private bool $loaded = false;
+    /** @var array Fields from db table */
     protected array $fields;
+    /** @var array Names of relational tables in the model fields */
+    private array $relatedFields = [];
+    /** @var array Fields to be updated */
+    private array $updatedFields = [];
 
     public function __construct(private bool $new = true)
     {
         self::$schemaPath = realpath(__DIR__ . '/../../../db/schema/');
         $this->db = Database::getInstance();
 
+        // retrieve table fields from files
         if ($data = @file_get_contents(self::$schemaPath . '/' . static::$table . '.schema')) {
             $schema = unserialize($data);
             $this->fields = $schema->fields;
+            $this->relatedFields = $schema->relatedFields;
         }
+        // otherwise get table fields from database and save them to schema files
         else {
             $fields = $this->db->getTableFields(static::$table);
-            // attaching related objects
-            $related = [];
+            // attaching relatedFields objects
             foreach ($fields as $field) {
                 if (str_ends_with($field, '_' . self::$primaryKey)) {
-                    $related[] = substr($field, 0, strpos($field, '_' . self::$primaryKey, 0));
+                    $this->relatedFields[] = substr($field, 0, strpos($field, '_' . self::$primaryKey, 0));
                 }
             }
 
-            $this->fields = array_fill_keys(array_merge($fields, $related), null);
+            $this->fields = array_fill_keys(
+                array_merge($fields, $this->relatedFields),
+                null
+            );
 
             file_put_contents(
                 self::$schemaPath . '/' . static::$table . '.schema',
@@ -45,14 +57,26 @@ abstract class Model
 
     public function __serialize(): array
     {
-        return $this->fields;
+        return [
+            'fields' => $this->fields,
+            'relatedFields' => $this->relatedFields,
+        ];
     }
 
     public function __unserialize(array $data): void
     {
-        $this->fields = $data;
+        $this->fields = $data['fields'];
+        $this->relatedFields = $data['relatedFields'];
     }
 
+    /**
+     * Setter/getter of model props/table fields <br>
+     * if $arguments not provided, method behaves like getter
+     * @param $name - Name of property to be set
+     * @param $arguments - first arg as value for the property to be set
+     * @return $this|mixed|void
+     * @throws \ReflectionException
+     */
     public function __call($name, $arguments)
     {
         if (!static::$table) {
@@ -60,7 +84,7 @@ abstract class Model
         }
 
         if (!array_key_exists($name, $this->fields)) {
-            // this is related model class
+            // this is relatedFields model class
             if (($className = ModelFactory::findModel($name)) && $className !== static::class) {
 
                 $params = json_decode($arguments[0], true);
@@ -85,6 +109,7 @@ abstract class Model
             }
         }
 
+        // property setter
         if (count($arguments) == 1 && in_array($name, array_keys($this->fields))) {
 
             if ($name === static::$primaryKey && __CLASS__ !== self::class) {
@@ -92,14 +117,24 @@ abstract class Model
             }
 
             $this->fields[$name] = $arguments[0];
+
+            if (!$this->new && $this->loaded) {
+                $this->updatedFields[$name] = $arguments[0];
+            }
+
             return $this;
         }
 
+        // property getter
         if (!count($arguments) && in_array($name, array_keys($this->fields))) {
             return $this->fields[$name];
         }
     }
 
+    /**
+     * Gets database table name
+     * @return string
+     */
     public function getTable(): string
     {
         return static::$table;
@@ -115,10 +150,16 @@ abstract class Model
             return $this->insert($this->fields);
         }
         else {
-            return $this->update($this->id(), $this->fields);
+            return $this->update($this->id(), $this->updatedFields);
         }
     }
 
+    /**
+     * Loads object from database by id with relational objects
+     * @param int $id
+     * @return Model|null
+     * @throws \Exception
+     */
     public static function load(int $id): ?Model
     {
         $instance = new static(false);
@@ -133,7 +174,7 @@ abstract class Model
     }
 
      /**
-      * Transform data into object
+      * Transform raw data into object with its relational objects
       * @param array|null $data
       * @return Model|null
       */
@@ -143,17 +184,19 @@ abstract class Model
 
         if ($data) {
             foreach ($data as $key => $value) {
-                // values might be for related model
+                // for relational objects $value must be an array of values
                 if (is_array($value)) {
                     // try to attach
                     $reflection = new \ReflectionClass(static::class);
                     $reflection->getProperty('fields')->setAccessible(true);
 
+                    // set relatedFields name for the relational table by slicing _id part from foreign key
                     $relatedKey = array_filter(
                         array_keys($reflection->getProperty('fields')->getValue($instance)),
                         fn($item) => str_contains($key, $item) && !str_ends_with($item, '_' . static::$primaryKey)
                     );
 
+                    // todo: there might be several relational objects
                     if (count($relatedKey) === 1) {
                         $relatedKey = reset($relatedKey);
 
@@ -167,7 +210,7 @@ abstract class Model
                         foreach ($value as $k => $v) {
                             $relation->{$k}($v);
                         }
-                        // attach
+                        // attach relational object
                         $instance->{$relatedKey}($relation);
                     }
 
@@ -176,7 +219,9 @@ abstract class Model
 
                 $instance->{$key}($value);
             }
-            //print_r($instance);exit;
+
+            $instance->loaded = true;
+
             return $instance;
         }
 
@@ -191,7 +236,7 @@ abstract class Model
                 $query->setField($field, $value);
             }
 
-            if ($success = $this->db->query($query->sql(), $query->params())) {
+            if ($this->db->query($query->sql(), $query->params())) {
                 return $this->db->lastInsertId();
             }
         }
@@ -228,9 +273,10 @@ abstract class Model
     private function filterFields(array $data): array
     {
         $filtered = [];
+        $cleanedData = array_diff_key($data, array_flip($this->relatedFields));
 
-        foreach ($data as $field => $value) {
-            if (in_array($field, $this->fields) && $field !== self::$primaryKey) {
+        foreach ($cleanedData as $field => $value) {
+            if (in_array($field, array_keys($this->fields)) && $field !== self::$primaryKey) {
                 $filtered[$field] = $value;
             }
         }

@@ -2,11 +2,11 @@
 declare(strict_types=1);
 namespace App\Enums\Task;
 
-use App\Enums\ListsTraits;
+use App\Enums\ListsTrait;
 
 enum Status: string
 {
-    use ListsTraits;
+    use ListsTrait;
     case TODO = 'TODO';
     case IN_PROGRESS = 'IN_PROGRESS';
     case READY = 'READY';

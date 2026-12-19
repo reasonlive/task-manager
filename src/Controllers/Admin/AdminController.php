@@ -4,21 +4,23 @@ namespace App\Controllers\Admin;
 
 use App\Core\Http\BaseController;
 use App\Models\Task;
+use App\Repositories\TagRepository;
+use App\Repositories\TaskRepository;
 
 class AdminController extends BaseController
 {
     public bool $admin = true;
-    private Task $taskModel;
+    private TaskRepository $taskRepository;
 
     public function __construct()
     {
         parent::__construct();
-        $this->taskModel = new Task();
+        $this->taskRepository = new TaskRepository();
     }
 
     public function dashboard(): void
     {
-        $tasks = $this->taskModel->findAll();
+        $tasks = $this->taskRepository->findAll();
         $stats = $this->getTaskStats($tasks);
 
         $this->render('admin/dashboard.html.twig', [
@@ -39,8 +41,8 @@ class AdminController extends BaseController
         ];
 
         foreach ($tasks as $task) {
-            if (isset($stats[$task['status']])) {
-                $stats[$task['status']]++;
+            if (isset($stats[$task->status()])) {
+                $stats[$task->status()]++;
             }
         }
 

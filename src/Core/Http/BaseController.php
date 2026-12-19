@@ -55,9 +55,14 @@ abstract class BaseController
         return $this->authenticatedUser;
     }
 
-    public function setUser(User $authenticatedUser): static
+    /**
+     * Sets user model as authenticated user by user id
+     * @param array $authenticatedUser data from session
+     * @return $this
+     */
+    public function setUser(array $authenticatedUser): static
     {
-        $this->authenticatedUser = $authenticatedUser;
+        $this->authenticatedUser = User::load($authenticatedUser['id']);
         return $this;
     }
 

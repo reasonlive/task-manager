@@ -7,7 +7,13 @@ use RecursiveIteratorIterator;
 
 final class ModelFactory
 {
-    public static function create(string $tableName)
+    /**
+     * Created new Model object by db table name
+     * @param string $tableName
+     * @return object|string|null new model object
+     * @throws \ReflectionException
+     */
+    public static function create(string $tableName): mixed
     {
         if ($className = self::findModel($tableName)) {
             $reflection = new \ReflectionClass($className);
@@ -19,6 +25,12 @@ final class ModelFactory
         return null;
     }
 
+    /**
+     * Gets fields of db table/properties of model
+     * @param string $tableName
+     * @return array fields/properties
+     * @throws \ReflectionException
+     */
     public static function fields(string $tableName): array
     {
         if ($className = self::findModel($tableName)) {
@@ -31,6 +43,12 @@ final class ModelFactory
         return [];
     }
 
+    /**
+     * Find class name of the model by db table name
+     * @param string $tableName name of table in db
+     * @return string|null class name as namespace path
+     * @throws \ReflectionException
+     */
     public static function findModel(string $tableName): ?string
     {
         $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(realpath(__DIR__ . '/../../')));

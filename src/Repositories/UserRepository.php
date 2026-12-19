@@ -19,7 +19,7 @@ class UserRepository extends Repository
         return $this->query($query, true);
     }
 
-    public function findByRole(string $role): ?User
+    public function findByRole(string $role): array
     {
         $query = Query::select('users')->from()->equals('role', $role);
         return $this->query($query, true);

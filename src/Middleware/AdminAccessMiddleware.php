@@ -9,9 +9,14 @@ class AdminAccessMiddleware implements MiddlewareInterface
 {
     public function preInstallController(BaseController $controller): void
     {
-        if ($controller->admin && !$controller->getSession()->hasRole('ADMIN')) {
-            $controller->setUser($controller->getSession()->getCurrentUser());
+        $session = $controller->getSession();
+
+        if ($controller->admin && !$session->hasRole('ADMIN')) {
             $controller->getResponse()->redirect('/login');
+        }
+
+        if ($session->getCurrentUser()) {
+            $controller->setUser($session->getCurrentUser());
         }
     }
 }
